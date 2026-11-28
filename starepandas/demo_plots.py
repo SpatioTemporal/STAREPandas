@@ -95,8 +95,27 @@ def pod_trixels(podcodes):
     geopandas.GeoSeries
         One (multi)polygon per pod code, in lon/lat degrees.
     """
-    sids = [podcode_to_sid(podcode) for podcode in podcodes]
-    frame = starepandas.STAREDataFrame({'sids': sids})
+    return sid_trixels([podcode_to_sid(podcode) for podcode in podcodes])
+
+
+def sid_trixels(sids):
+    """Trixel polygons for STARE indices of any level, ready for cartopy.
+
+    The general form of :func:`pod_trixels` (which see for why the trixels
+    are built unwrapped and then split at the antimeridian): each index is
+    drawn as the trixel of its own level.
+
+    Parameters
+    ----------
+    sids : iterable of int
+        STARE indices.
+
+    Returns
+    -------
+    geopandas.GeoSeries
+        One (multi)polygon per index, in lon/lat degrees, in input order.
+    """
+    frame = starepandas.STAREDataFrame({'sids': [int(s) for s in sids]})
     frame.set_sids('sids', inplace=True)
     frame.set_trixels(frame.make_trixels(wrap_lon=False), inplace=True)
     split = frame.split_antimeridian()

@@ -686,7 +686,7 @@ def _path_prefix_condition(path_prefix, backend, placeholder='%s'):
 def load_s3_metadata(dataset=None, dataset_prefix=None, data_level=None, s3_bucket=None,
                       resolution_level=None, start_date=None, end_date=None,
                       grouped_id=None, period=None, path_prefix=None, limit=None,
-                      order_by=None):
+                      order_by=None, podcode_prefix=None):
     """
     Load metadata from the RDS database for Parquet partitions stored in S3.
     
@@ -725,7 +725,13 @@ def load_s3_metadata(dataset=None, dataset_prefix=None, data_level=None, s3_buck
         Limit the number of results returned
     order_by : str, optional
         Column to order results by (e.g., "RawData Collected Time", "Dataset", "grouped_id")
-        
+    podcode_prefix : str, optional
+        Keep only chunks in this pod subtree (a pod code or a prefix of one,
+        e.g. ``"q111332"`` or ``"q1113"``), filtered in SQL on the indexed
+        ``podcode`` column — see :func:`_podcode_prefix_condition`. Combine
+        with ``period`` for a region-and-time read that returns each chunk's
+        storage path.
+
     Returns
     -------
     pandas.DataFrame
@@ -823,6 +829,11 @@ def load_s3_metadata(dataset=None, dataset_prefix=None, data_level=None, s3_buck
             period_conds, period_params = _period_conditions(period, placeholder='%s')
             conditions.extend(period_conds)
             params.extend(period_params)
+        if podcode_prefix is not None:
+            prefix_conds, prefix_params = _podcode_prefix_condition(
+                podcode_prefix, placeholder='%s')
+            conditions.extend(prefix_conds)
+            params.extend(prefix_params)
 
         # Add WHERE clause if conditions exist
         if conditions:
@@ -1788,6 +1799,7 @@ def load_local_metadata(
     path_prefix=None,
     limit=None,
     order_by=None,
+    podcode_prefix=None,
 ):
     """
     Load metadata from the local SQLite database for Parquet partitions on disk.
@@ -1823,6 +1835,9 @@ def load_local_metadata(
         overlaps the period (both ends inclusive). Chunks with a null
         temporal range never match. Same semantics as
         :func:`load_s3_metadata`'s ``period``.
+    podcode_prefix : str, optional
+        Keep only chunks in this pod subtree (a pod code or a prefix of one).
+        Same semantics as :func:`load_s3_metadata`'s ``podcode_prefix``.
     limit : int, optional
         Maximum rows to return.
     order_by : str, optional
@@ -1879,6 +1894,11 @@ def load_local_metadata(
                 period, placeholder='?', as_iso=True)
             conditions.extend(period_conds)
             params.extend(period_params)
+        if podcode_prefix is not None:
+            prefix_conds, prefix_params = _podcode_prefix_condition(
+                podcode_prefix, placeholder='?')
+            conditions.extend(prefix_conds)
+            params.extend(prefix_params)
 
         if conditions:
             query += ' WHERE ' + ' AND '.join(conditions)

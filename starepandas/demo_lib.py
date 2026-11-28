@@ -22,6 +22,67 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+def read_chunks(rows, columns=None, max_workers=16, filesystem=None):
+    """Read catalog rows' Parquet chunks in parallel into one frame.
+
+    :meth:`StarePodsDemo.download_and_analyze` reads one chunk at a time and
+    merges every granule of a scan group; this reader fetches the chunks
+    concurrently and keeps each row's origin, which fine-resolution analysis
+    needs (two swaths of one instrument must stay apart).
+
+    Parameters
+    ----------
+    rows : pandas.DataFrame
+        Catalog rows with ``group_path`` and ``Dataset`` (what
+        ``find_intersecting_data`` / ``load_s3_metadata`` return).
+    columns : list of str, optional
+        Columns to read from each chunk; ``None`` reads all. A requested
+        column a chunk does not have is skipped for that chunk.
+    max_workers : int
+        Concurrent reads.
+    filesystem : pyarrow-compatible filesystem, optional
+        ``None`` reads local paths.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The chunks' data elements, plus ``Dataset``, ``granule`` and
+        ``podcode`` (parsed from the chunk filename) and ``chunk`` (the row's
+        position in ``rows``). Empty when ``rows`` is empty.
+    """
+    import pyarrow.parquet as pq
+    from concurrent.futures import ThreadPoolExecutor
+    from starepandas.staredataframe import parse_chunk_filename
+
+    if rows is None or len(rows) == 0:
+        return pd.DataFrame()
+    if max_workers < 1:
+        raise ValueError("max_workers must be at least 1")
+    paths = rows['group_path'].tolist()
+    datasets = rows['Dataset'].tolist()
+
+    def read_one(i):
+        path = paths[i]
+        read_path = path[len('s3://'):] if path.startswith('s3://') else path
+        wanted = columns
+        if columns is not None:
+            present = set(pq.read_schema(read_path, filesystem=filesystem).names)
+            wanted = [c for c in columns if c in present]
+        frame = pq.read_table(read_path, filesystem=filesystem, columns=wanted).to_pandas()
+        if '__row_positions__' in frame.columns:
+            frame = frame.drop(columns='__row_positions__')
+        podcode, granule, _ = parse_chunk_filename(path)
+        frame['Dataset'] = datasets[i]
+        frame['granule'] = granule
+        frame['podcode'] = podcode
+        frame['chunk'] = i
+        return frame
+
+    with ThreadPoolExecutor(max_workers=min(max_workers, len(paths))) as pool:
+        frames = list(pool.map(read_one, range(len(paths))))
+    return pd.concat(frames, ignore_index=True)
+
+
 class StarePodsDemo:
     """
     High-level STARE-PODS demonstration API.
@@ -279,6 +340,30 @@ class StarePodsDemo:
         logger.info(f"Downloaded data for {len(data_results)} instruments")
         return data_results
     
+    def read_chunks(self, rows: pd.DataFrame, columns: Optional[List[str]] = None,
+                    max_workers: int = 16) -> pd.DataFrame:
+        """Read the given catalog rows' chunks from S3 in parallel, keeping
+        each data element's scan group, granule and pod code — see
+        :func:`read_chunks`."""
+        import s3fs
+        merged_opts = dict(starepandas.staredataframe._AWS_S3_STORAGE_OPTIONS)
+        parquet_fs = s3fs.S3FileSystem(**merged_opts) if merged_opts else s3fs.S3FileSystem()
+        return read_chunks(rows, columns=columns, max_workers=max_workers,
+                           filesystem=parquet_fs)
+
+    def chunk_bytes(self, rows: pd.DataFrame, max_workers: int = 16) -> int:
+        """Total stored size, in bytes, of the given catalog rows' chunks
+        (one S3 HEAD per chunk, in parallel)."""
+        import s3fs
+        from concurrent.futures import ThreadPoolExecutor
+        if rows is None or len(rows) == 0:
+            return 0
+        merged_opts = dict(starepandas.staredataframe._AWS_S3_STORAGE_OPTIONS)
+        fs = s3fs.S3FileSystem(**merged_opts) if merged_opts else s3fs.S3FileSystem()
+        paths = [p[len('s3://'):] if p.startswith('s3://') else p for p in rows['group_path']]
+        with ThreadPoolExecutor(max_workers=min(max_workers, len(paths))) as pool:
+            return int(sum(pool.map(lambda p: fs.info(p)['size'], paths)))
+
     def plot_comparison(self, data_dict: Dict[str, pd.DataFrame], 
                     location: str, variables: Optional[List[str]] = None):
         """
@@ -827,6 +912,13 @@ class LocalStarePodsDemo:
         return data_results
 
     # ── HDF5 reconstitution ───────────────────────────────────────────────────
+
+    def read_chunks(self, rows: pd.DataFrame, columns: Optional[List[str]] = None,
+                    max_workers: int = 16) -> pd.DataFrame:
+        """Read the given catalog rows' chunks from local disk in parallel,
+        keeping each data element's scan group, granule and pod code — see
+        :func:`read_chunks`."""
+        return read_chunks(rows, columns=columns, max_workers=max_workers)
 
     def reconstitute_hdf5(
         self,

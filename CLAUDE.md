@@ -47,6 +47,21 @@ starepandas/
 │                            # / pair_drilldown / pod_drilldown +
 │                            # fold_instrument. Pure functions over a
 │                            # loaded temporal-catalog frame (ADR-0001/2).
+├── zoom.py                  # high-resolution demo (2026-11-28) — pure functions
+│                            # over data-element STARE indices: storage stays at
+│                            # QL4, analysis picks any finer level after download.
+│                            # trixel_at_level / index_level / own_trixel,
+│                            # region_cover (Polygon or MultiPolygon) /
+│                            # cover_trixels / in_cover, trixel_stats / matchup /
+│                            # matchup_summary / zoom_ladder, element_catalog +
+│                            # trixel_conjunctions (rendezvous_events re-run per
+│                            # fine trixel on downloaded data elements).
+├── zoom_plots.py            # its figures: plot_cover_levels,
+│                            # plot_trixel_conjunctions, plot_zoom_ladder,
+│                            # plot_matchup, plot_element_closeup (trixels drawn
+│                            # through demo_plots.sid_trixels).
+├── stare_pods_high_resolution.ipynb  # the second demo notebook (built by
+│                            # .scratch/stare-pods-high-resolution/build_notebook.py)
 ├── cloud/                   # Path C cloud-service package (C-2 onward)
 │   ├── __init__.py
 │   ├── ticket_sizing.py    # §C2 pure functions (split_into_tickets)
@@ -95,7 +110,8 @@ starepandas/
 │                           #  issue 04 VCF roll-up; test_overlap_analytics —
 │                           #  issue 05 pure seam; test_atms_reader —
 │                           #  ATMS ingest regressions; _temporal_fixtures.py =
-│                           #  shared local-seam helpers)
+│                           #  shared local-seam helpers; test_zoom +
+│                           #  test_zoom_plots — high-resolution demo, 2026-11-28)
 └── examples/               # Example notebooks and scripts
 ```
 
@@ -339,7 +355,7 @@ All skills run exclusively inside the `starepandas_3.12_v3` conda environment.
 - Bug fixed → add a regression test asserting the fix
 - New pytest file under `tests/` → add it to the unit-test check's `test_files` list
 
-### Verified checks (basic, 9/9 PASS as of 2026-09-07)
+### Verified checks (basic, 10/10 PASS as of 2026-11-28)
 1. `import starepandas` (core package loads + headline symbols present)
 2. `import pystare` (dependency, with `from_latlon` / `to_latlon`)
 3. `STAREDataFrame` instantiable + `set_sids` + `make_trixels`
@@ -357,6 +373,13 @@ All skills run exclusively inside the `starepandas_3.12_v3` conda environment.
    `MetadataWriteError` exported; `_rds_connect_options` yields keepalives +
    `connect_timeout` + `statement_timeout`; `JobHandle` 429 → `IngestError`
    (record untouched), 404 → `JobNotFound`
+10. High-resolution demo (2026-11-28): the 12 `starepandas.zoom` callables,
+    `demo_lib.read_chunks` (+ the method on both demo classes) and the
+    `podcode_prefix=` filter on `load_s3_metadata` / `load_local_metadata`
+    are present; an element's partition-level trixel is its pod and a finer
+    trixel nests in it; a region cover never misses an inside point;
+    `trixel_conjunctions` counts a genuine trio at 3 and a late third
+    instrument at 2
 
 ### Verified checks (STARE-PODS, 15/15 PASS as of 2026-09-07 — fully online, live-RDS checks included)
 1. `import starepandas`
@@ -393,7 +416,7 @@ All skills run exclusively inside the `starepandas_3.12_v3` conda environment.
     + completion_watcher + cloud_client + podcode_layout + temporal_catalog
     + temporal_query + vcf_rollup + overlap_analytics + atms_reader +
     demo_plots + path_prefix_filter + cloud_worker + rds_connect_options +
-    catalog_summary)
+    catalog_summary + zoom + zoom_plots)
 15. Server-side catalog summary + pod occupancy, SQLite twin (step 7 —
     `load_local_catalog_summary` / `load_local_pod_occupancy` agree with the
     thin load on chunks / pods / span and recover the platform from the
@@ -455,7 +478,45 @@ pip install -e .
 
 ---
 
-*Last Updated: 2026-10-31 (**video notebook v10 + narration v3 — the
+*Last Updated: 2026-11-28 (**second demo — `starepandas/stare_pods_high_resolution.ipynb`,
+"STARE-PODS — High-Resolution Analysis from QL4 Pods"; built, not committed,
+video not recorded**. The user's requirement: keep storage and every catalog
+operation at QL4, download QL4 chunks, then analyze at QL10/QL11 on the
+laptop — QL4 chunks are small enough that deeper partitioning is pointless,
+and QL4 storage does not limit analysis resolution. It works on the store as
+it is: every data element carries a full-precision STARE index whose level
+is its along-scan sampling (GMI and AMSR2 S5–S6 QL11, AMSR2 S1–S4 QL10,
+SSMIS QL9–QL10, ATMS QL7–QL9). New `starepandas/zoom.py` (pure functions) +
+`zoom_plots.py` (5 figures); `demo_lib.read_chunks` (threaded Parquet reads
+that keep each element's scan group / granule / pod — 64 chunks in ~3 s
+where `download_and_analyze` takes ~30 s) and `StarePodsDemo.chunk_bytes`;
+`podcode_prefix=` added to the full loaders `load_s3_metadata` /
+`load_local_metadata` (pod + period filtered in SQL, storage path returned);
+`demo_plots.sid_trixels` generalizes `pod_trixels`. Notebook: 19 cells,
+7 parts, 5 figures, 74 s, 0 errors. Part 3 re-runs `rendezvous_events` per
+QL8 trixel on downloaded data elements (`zoom.trixel_conjunctions`): 383
+pod-level 3-instrument candidates over Virginia's 4 pods at Δt = 30 min →
+30 occasions → 16 with trixels all three observed → 7 with all three over
+Washington D.C.; the first notebook's 2025-02-08 example covers 12 of
+Virginia's 176 QL8 trixels. Followed occasion, picked by rule (all three
+over D.C., shortest AMSR2–GMI gap): **2025-01-06 17:56 UTC** — AMSR2
+17:53–17:55, GMI 17:57–17:59, ATMS NOAA-21 17:36 / NOAA-20 18:24; 64 chunks,
+3.6 MB, 115,199 data elements; AMSR2 vs GMI 89 GHz matched on 1,214 QL10
+trixels, r = 0.87, mean difference −0.3 K. A sub-agent review of the
+executed notebook was applied (index level = along-scan spacing; "no
+regridded copy" not "no regridding"; partition table QL4/6/8/10; snowstorm
+of 2025-01-06 stated as "consistent with"). Plan
+`stare_pods_high_resolution_plan.html`, video plan (9 scenes, 1,188 words,
+≈ 9:29 at 140 wpm with 12 pauses) `stare_pods_high_resolution_video_plan.html`
+— both repo root, uncommitted; build / dump / narration generators in
+`.scratch/stare-pods-high-resolution/`. Tests +50 (`tests/test_zoom.py` 40,
+`tests/test_zoom_plots.py` 9, +1 in `test_vcf_rollup.py`); suite
+470 green; basic **10/10** (new check 10); STARE-PODS 15/15 online. Handoff
+`docs/handoffs/handoff-2026-11-28-stare-pods-high-resolution.md`. Deferred:
+element-level matching (ATMS element against the AMSR2 elements inside its
+own trixel), the D.C. quarter series, AMSR2 89 GHz A+B scans combined.)*
+
+*Prior: 2026-10-31 (**video notebook v10 + narration v3 — the
 2026-10-30 review by Mike Bauer and Kwo-Sen Kuo applied; committed locally**.
 20 comment threads (19 Kuo) → narration v3
 `conjunction_demo_video_v10_narration_v3.docx` (repo root, uncommitted):

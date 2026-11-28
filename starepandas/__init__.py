@@ -38,6 +38,10 @@ from starepandas.overlap import (
     rendezvous_events,
 )
 
+# High-resolution demo: fine-level analysis of data elements stored in QL4
+# chunks — pure functions over arrays of STARE indices (``sp.zoom.…``).
+import starepandas.zoom
+
 # Path C C-6: client SDK. ``sp.cloud.ingest_granules(...).wait()`` submits an
 # ingest job to the deployed REST API and polls it to completion.
 import starepandas.cloud as cloud

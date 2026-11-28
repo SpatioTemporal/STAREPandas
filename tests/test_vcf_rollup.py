@@ -292,6 +292,31 @@ def test_local_temporal_catalog_podcode_prefix_filter(tmp_path):
         load_local_temporal_catalog(demo.db_path, podcode_prefix='q1%')
 
 
+def test_full_metadata_loader_takes_the_same_podcode_prefix(tmp_path):
+    """The full loader (the one that returns each chunk's storage path) scopes
+    to a pod subtree in SQL like the thin one, and composes with ``period``."""
+    from starepandas.io.granules import load_local_metadata
+
+    demo, _ = two_pod_demo(tmp_path)
+    everything = load_local_metadata(demo.db_path)
+    ca_leaf = everything.loc[pd.to_datetime(everything['t_start']) == CHUNK_START,
+                             'podcode'].iloc[0]
+
+    scoped = load_local_metadata(demo.db_path, podcode_prefix=ca_leaf[:3])
+    assert 0 < len(scoped) < len(everything)
+    assert set(scoped['podcode']) == {ca_leaf}
+    assert scoped['group_path'].notna().all()
+
+    hit = load_local_metadata(demo.db_path, podcode_prefix=ca_leaf,
+                              period=(CHUNK_START, CHUNK_START))
+    miss = load_local_metadata(demo.db_path, podcode_prefix=ca_leaf,
+                               period=(CHUNK_START - pd.Timedelta(days=9),
+                                       CHUNK_START - pd.Timedelta(days=8)))
+    assert len(hit) == len(scoped) and miss.empty
+    with pytest.raises(Exception):
+        load_local_metadata(demo.db_path, podcode_prefix='q1%')
+
+
 def test_local_temporal_catalog_excludes_null_podcode_rows(tmp_path):
     """A pre-temporal catalog upgraded in place keeps its legacy rows with a
     NULL podcode; the temporal-catalog projection must exclude them (they
