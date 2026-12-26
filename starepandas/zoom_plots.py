@@ -18,6 +18,7 @@ Every function takes already-loaded frames and returns a Matplotlib
 
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
+import matplotlib.patheffects as patheffects
 import matplotlib.pyplot as plt
 import numpy as np
 import pystare
@@ -27,10 +28,15 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
 from starepandas import zoom
-from starepandas.demo_plots import COVER_COLOR, POINT_COLOR, sid_trixels
+from starepandas.demo_plots import COVER_COLOR, sid_trixels
 
 #: Fill colours for "n instruments observed this trixel together", n = 1..4.
 CONJUNCTION_COLORS = {1: '#d9d9d9', 2: '#9ecae1', 3: '#08519c', 4: '#54278f'}
+#: The marked place (Washington D.C. in the demo): yellow, always with a black
+#: edge so it stays visible on white and on the yellow end of ``VALUE_CMAP``.
+PLACE_COLOR = '#ffd400'
+#: Frame and label background of a highlighted row of panels.
+HIGHLIGHT_EDGE, HIGHLIGHT_FILL = '#d99a00', '#ffe58a'
 VALUE_CMAP = 'viridis'
 DIFFERENCE_CMAP = 'RdBu_r'
 _PC = ccrs.PlateCarree()
@@ -86,15 +92,22 @@ def _outline(ax, region, color='black', linestyle='-', linewidth=1.3, zorder=6):
 
 def _point(ax, point):
     lon, lat = point
-    ax.scatter([lon], [lat], s=90, facecolors='none', edgecolors=POINT_COLOR,
-               linewidths=2, zorder=8, transform=_PC)
+    ax.scatter([lon], [lat], s=75, facecolors=PLACE_COLOR, edgecolors='black',
+               linewidths=1.3, zorder=8, transform=_PC)
+
+
+def _corner_text(ax, text, fontsize=11):
+    """A boxed note in the top-left corner of a panel."""
+    ax.text(0.02, 0.97, text, transform=ax.transAxes, va='top', ha='left',
+            fontsize=fontsize, zorder=9,
+            bbox=dict(facecolor='white', alpha=0.88, edgecolor='0.7', boxstyle='round,pad=0.3'))
 
 
 def _region_handles(region_label, point, point_label):
     handles = [Line2D([], [], color='black', linewidth=1.3, label=region_label)]
     if point is not None:
-        handles.append(Line2D([], [], marker='o', linestyle='', markerfacecolor='none',
-                              markeredgecolor=POINT_COLOR, markeredgewidth=1.6,
+        handles.append(Line2D([], [], marker='o', linestyle='', markerfacecolor=PLACE_COLOR,
+                              markeredgecolor='black', markeredgewidth=1.2,
                               markersize=8, label=point_label))
     return handles
 
@@ -107,6 +120,10 @@ def _padded_extent(region, pad):
 def plot_cover_levels(region, levels, region_label='region', point=None,
                       point_label='point', pad=1.0, figsize=None):
     """A region's STARE cover at several levels, side by side.
+
+    Each panel's top-left corner gives the level's rough trixel edge and the
+    number of trixels in the cover. A cover may mix levels: ``QL10`` means
+    "down to QL10", with larger trixels where they fit inside the region.
 
     Parameters
     ----------
@@ -136,7 +153,9 @@ def plot_cover_levels(region, levels, region_label='region', point=None,
         _outline(ax, region)
         if point is not None:
             _point(ax, point)
-        ax.set_title(f"Cover down to {level_label(level)}\n{len(cover):,} trixels", fontsize=11)
+        ax.set_title(f"STARE cover at QL{level}", fontsize=12)
+        _corner_text(ax, f"QL{level} ≈ {pystare.spatial_scale_km(level):.0f} km\n"
+                         f"{len(cover):,} trixels")
     handles = [Patch(facecolor=COVER_COLOR, alpha=0.3, edgecolor=COVER_COLOR,
                      label='STARE cover')] + _region_handles(region_label, point, point_label)
     fig.legend(handles=handles, loc='lower center', ncol=len(handles), fontsize=10,
@@ -149,6 +168,9 @@ def plot_cover_levels(region, levels, region_label='region', point=None,
 def plot_trixel_conjunctions(panels, level, region, region_label='region', point=None,
                              point_label='point', pad=0.6, figsize=None, title=None):
     """Fine trixels coloured by how many instruments observed them together.
+
+    The legend sits in the top-left corner of the first panel, most
+    instruments first.
 
     Parameters
     ----------
@@ -184,20 +206,24 @@ def plot_trixel_conjunctions(panels, level, region, region_label='region', point
             _point(ax, point)
         ax.set_title(panel_title, fontsize=11)
     handles = [Patch(facecolor=CONJUNCTION_COLORS[n],
-                     label='1 instrument' if n == 1 else f'{n} instruments together')
-               for n in sorted(seen)] + _region_handles(region_label, point, point_label)
-    fig.legend(handles=handles, loc='lower center', ncol=len(handles), fontsize=10,
-               frameon=False)
+                     label='1 instrument' if n == 1 else f'{n} instruments')
+               for n in sorted(seen, reverse=True)] + _region_handles(region_label, point, point_label)
+    legend = axes[0, 0].legend(handles=handles, loc='upper left', fontsize=10, framealpha=0.95)
+    legend.set_zorder(9)
     fig.suptitle(title or f"Instruments observing each {level_label(level)} trixel together",
                  fontsize=13)
-    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    fig.tight_layout()
     return fig
 
 
 def plot_zoom_ladder(rows, levels, region, region_label='region', point=None,
                      point_label='point', value_label='value', vmin=None, vmax=None,
-                     pad=0.4, figsize=None, title=None):
+                     pad=0.4, figsize=None, title=None, highlight=None):
     """The same data elements averaged at several levels.
+
+    Laid out as a table: levels across the top, swaths down the side, and in
+    each panel's corner the number of trixels with the average number of data
+    elements they hold.
 
     Parameters
     ----------
@@ -213,12 +239,16 @@ def plot_zoom_ladder(rows, levels, region, region_label='region', point=None,
         Colour range; defaults to the 2nd–98th percentile of all values.
     title : str, optional
         Figure title.
+    highlight : str, optional
+        Row label whose panels are framed and whose label is tinted.
 
     Returns
     -------
     matplotlib.figure.Figure
     """
     levels = list(levels)
+    if highlight is not None and highlight not in rows:
+        raise KeyError(f"highlight {highlight!r} is not among the rows")
     if vmin is None or vmax is None:
         values = np.concatenate([frame[col].to_numpy(dtype=float) for frame, col in rows.values()])
         values = values[np.isfinite(values)]
@@ -245,10 +275,20 @@ def plot_zoom_ladder(rows, levels, region, region_label='region', point=None,
             _outline(ax, region)
             if point is not None:
                 _point(ax, point)
-            per = int(round(stats['n'].median())) if len(stats) else 0
-            ax.set_title(f"{label} — {level_label(level)}\n"
-                         f"{len(stats):,} trixels, median {per} data element"
-                         f"{'' if per == 1 else 's'} each", fontsize=9.5)
+            per = float(stats['n'].mean()) if len(stats) else 0.0
+            _corner_text(ax, f"{len(stats):,} trixels\naverage "
+                             f"{per:,.{0 if per >= 10 else 1}f} data elements", fontsize=10.5)
+            if i == 0:
+                ax.set_title(level_label(level), fontsize=12.5, fontweight='bold')
+            if j == 0:
+                ax.text(-0.04, 0.5, label, transform=ax.transAxes, rotation=90, va='center',
+                        ha='right', fontsize=13, fontweight='bold',
+                        bbox=dict(facecolor=HIGHLIGHT_FILL if label == highlight else 'none',
+                                  edgecolor='none'))
+            if label == highlight:
+                for spine in ax.spines.values():
+                    spine.set_edgecolor(HIGHLIGHT_EDGE)
+                    spine.set_linewidth(2.8)
     if mappable is not None:
         fig.colorbar(mappable, ax=axes, shrink=0.8, pad=0.01,
                      extend='both').set_label(value_label)
@@ -405,8 +445,10 @@ def plot_element_closeup(panels, extent, place, place_label='place', cover=None,
             ax.set_title(f"{label}\nno data elements in view", fontsize=10.5)
         if cover is not None and len(cover):
             _fill_trixels(ax, cover, edgecolor=COVER_COLOR, linewidth=1.1, zorder=6)
-        _outline(ax, place, color='black', linewidth=1.6, zorder=7)
-    handles = [Line2D([], [], color='black', linewidth=1.6, label=place_label)]
+        _outline(ax, place, color='black', linewidth=4.0, zorder=7)
+        _outline(ax, place, color=PLACE_COLOR, linewidth=2.2, zorder=7.1)
+    handles = [Line2D([], [], color=PLACE_COLOR, linewidth=2.2, label=place_label,
+                      path_effects=[patheffects.withStroke(linewidth=4.0, foreground='black')])]
     if cover is not None and len(cover):
         handles.append(Line2D([], [], color=COVER_COLOR, linewidth=1.1, label=cover_label))
     fig.legend(handles=handles, loc='outside lower center', ncol=len(handles), fontsize=10,

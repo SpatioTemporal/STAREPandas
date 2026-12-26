@@ -70,8 +70,10 @@ def test_cover_levels_draws_one_panel_per_level_with_its_count():
     axes = map_axes(fig)
     assert len(axes) == 3
     for ax, level in zip(axes, (5, 7, 9)):
-        assert f"QL{level}" in ax.get_title()
-        assert f"{len(zoom.region_cover(REGION, level)):,} trixels" in ax.get_title()
+        assert ax.get_title() == f"STARE cover at QL{level}"
+        corner = ' '.join(t.get_text() for t in ax.texts)
+        assert f"QL{level} ≈ {pystare.spatial_scale_km(level):.0f} km" in corner
+        assert f"{len(zoom.region_cover(REGION, level)):,} trixels" in corner
     labels = [t.get_text() for t in fig.legends[0].get_texts()]
     assert labels == ['STARE cover', 'the box', 'the point']
 
@@ -83,21 +85,30 @@ def test_trixel_conjunctions_figure_lists_only_the_counts_present():
                                       REGION, 'the box')
     axes = map_axes(fig)
     assert [ax.get_title() for ax in axes] == ['first', 'second']
-    labels = [t.get_text() for t in fig.legends[0].get_texts()]
-    assert '2 instruments together' in labels and '3 instruments together' not in labels
+    assert not fig.legends and axes[1].get_legend() is None
+    labels = [t.get_text() for t in axes[0].get_legend().get_texts()]
+    assert labels[0] == '2 instruments' and '3 instruments' not in labels
+    assert labels[-1] == 'the box'
     assert 'QL8' in fig._suptitle.get_text()
 
 
 def test_zoom_ladder_figure_is_rows_by_levels():
     rows = {'AMSR2': (elements('AMSR2_S5', 0), 'Tc1'), 'GMI': (elements('GMI_S1', 4, seed=1), 'Tc1')}
     fig = zp.plot_zoom_ladder(rows, [4, 8, 10], REGION, 'the box', POINT, 'the point',
-                              value_label='Brightness temperature (K)')
+                              value_label='Brightness temperature (K)', highlight='AMSR2')
     axes = map_axes(fig)
     assert len(axes) == 6
-    assert axes[0].get_title().startswith('AMSR2 — QL4')
-    assert axes[5].get_title().startswith('GMI — QL10')
+    assert [ax.get_title() for ax in axes[:3]] == [zp.level_label(n) for n in (4, 8, 10)]
+    assert 'AMSR2' in [t.get_text() for t in axes[0].texts]
+    assert 'GMI' in [t.get_text() for t in axes[3].texts]
+    widths = [ax.spines['geo'].get_linewidth() for ax in axes]
+    assert min(widths[:3]) > max(widths[3:])            # only the highlighted row is framed
     stats = zoom.trixel_stats(rows['GMI'][0], 10, 'Tc1')
-    assert f"{len(stats):,} trixels" in axes[5].get_title()
+    corner = axes[5].texts[0].get_text()
+    assert corner.startswith(f"{len(stats):,} trixels")
+    assert f"average {400 / len(stats):.1f} data elements" in corner
+    with pytest.raises(KeyError):
+        zp.plot_zoom_ladder(rows, [4], REGION, highlight='SSMIS')
     colorbars = [ax for ax in fig.axes if ax not in axes]
     assert colorbars and colorbars[0].get_ylabel() == 'Brightness temperature (K)'
 
@@ -136,3 +147,10 @@ def test_element_closeup_reports_each_instruments_index_levels():
     assert 'no data elements in view' in axes[2].get_title()
     labels = [t.get_text() for t in fig.legends[0].get_texts()]
     assert labels == ['the place', 'its cover']
+    assert fig.legends[0].legend_handles[0].get_color() == zp.PLACE_COLOR
+
+
+def test_the_marked_place_is_yellow_with_a_black_edge():
+    handle = zp._region_handles('the box', POINT, 'the point')[-1]
+    assert handle.get_markerfacecolor() == zp.PLACE_COLOR
+    assert handle.get_markeredgecolor() == 'black'

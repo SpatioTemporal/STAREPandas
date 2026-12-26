@@ -285,16 +285,24 @@ def matchup(a, b, level, value_a, value_b=None, sids='sids', time='timestamp'):
     return out
 
 
-def matchup_summary(matched):
+def matchup_summary(matched, time_apart='median'):
     """One-line statistics of a :func:`matchup` result.
+
+    Parameters
+    ----------
+    matched : pandas.DataFrame
+    time_apart : {'median', 'average'}
+        How the absolute time differences are summarized.
 
     Returns
     -------
     dict
         ``trixels``, ``correlation`` (NaN below five matches or without
         variance), ``mean_difference``, ``sd_difference`` and — when present —
-        ``median_minutes_apart`` (the median absolute time difference).
+        ``median_minutes_apart`` or ``average_minutes_apart``, as asked.
     """
+    if time_apart not in ('median', 'average'):
+        raise ValueError(f"time_apart must be 'median' or 'average', not {time_apart!r}")
     n = len(matched)
     varied = n >= 5 and matched['a'].std() > 0 and matched['b'].std() > 0
     summary = {
@@ -304,8 +312,9 @@ def matchup_summary(matched):
         'sd_difference': float(matched['difference'].std(ddof=0)) if n else numpy.nan,
     }
     if 'minutes_apart' in matched.columns:
-        summary['median_minutes_apart'] = (float(matched['minutes_apart'].abs().median())
-                                           if n else numpy.nan)
+        apart = matched['minutes_apart'].abs()
+        summary[f'{time_apart}_minutes_apart'] = (
+            float(apart.median() if time_apart == 'median' else apart.mean()) if n else numpy.nan)
     return summary
 
 

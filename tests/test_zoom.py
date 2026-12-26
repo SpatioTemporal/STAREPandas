@@ -206,6 +206,12 @@ def test_matchup_summary_values():
     assert summary['mean_difference'] == pytest.approx(1.5)
     assert summary['sd_difference'] == pytest.approx(0.0, abs=1e-9)
     assert summary['median_minutes_apart'] == pytest.approx(0.0)
+    uneven = matched.assign(minutes_apart=[-9.0] + [1.0] * (len(matched) - 1))
+    assert (zoom.matchup_summary(uneven, time_apart='average')['average_minutes_apart']
+            == pytest.approx((9.0 + len(matched) - 1) / len(matched)))
+    assert zoom.matchup_summary(uneven)['median_minutes_apart'] == pytest.approx(1.0)
+    with pytest.raises(ValueError):
+        zoom.matchup_summary(matched, time_apart='mode')
 
 
 def test_matchup_summary_of_too_few_trixels_has_no_correlation():
